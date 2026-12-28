@@ -65,7 +65,7 @@
 | [10/27](#m10d27) | 資料：複習7/3 - 10/20 內容 |
 | [11/17](#m11d17) | 影片：Digital Design and Computer Architecture(Spring 2025) L17 |
 | [11/25](#m11d25) | 影片：Digital Design and Computer Architecture(Spring 2025) L18 |
-
+| [12/28](#m12d28) | 影片：Digital Design and Computer Architecture(Spring 2025) L19 |
 
 
 ---
@@ -11675,6 +11675,461 @@ SIMD 執行步驟：
 * Vector processor 的優勢來自：向量內無相依、一條指令帶來大量工作、記憶體存取規則；限制是只適合規則的資料並行，且記憶體頻寬容易成為瓶頸
 * 實際效能高度取決於記憶體系統（banking、記憶體埠數）與 chaining：同一段程式從純量 1504 cycles 降到 79 cycles
 * Stripmining、gather/scatter、masked operations 分別解決「資料太長」「資料不連續」「有條件的運算」三個實務問題
+
+---
+
+[回目錄](#toc)
+
+---
+<a id="m12d28"></a>
+
+## 2026 年 12 月 28 日
+
+## 今日進度：
+### 資料：
+1. [Digital Design and Computer Architecture(Spring 2025)](https://safari.ethz.ch/ddca/spring2025/doku.php?id=start)
+2. [Digital Design and Computer Architecture, David Harris and Sarah Harris](https://www.sciencedirect.com/book/9780123704979/digital-design-and-computer-architecture)
+
+### 影片：
+1. [Digital Design and Computer Architecture(Spring 2025) L19](https://www.youtube.com/watch?v=gy6brWRgrnM&list=PL5Q2soXY2Zi9Eo29LMgKVcaydS7V1zZW3&index=24)
+
+
+## 關鍵知識/詞彙：
+
+### Stride 與 bank 數量
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/6c450808-7bd3-4f2d-a0f6-2965d6266074" />
+
+
+* 只要 **stride 與 bank 數量互質（relatively prime）**，而且 bank 夠多、足以涵蓋 bank 存取延遲，就能維持每 cycle 1 個元素的吞吐量
+* 矩陣的儲存格式會影響 stride：
+  * Row major：同一列的連續元素放在連續位址
+  * Column major：同一行的連續元素放在連續位址
+  * 存取「列」與「行」時需要改變 stride
+
+### 矩陣乘法中的 Bank Conflict
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/d34b0d2f-8782-43ab-b6e0-7857ff3da3ae" />
+
+
+* A（4x6）與 B（6x10）都以 row-major 存放，C = A x B 為 4x10
+* 載入 A 的一列：位址每次加 1，stride = 1
+* 載入 B 的一行：位址每次加 10，stride = 10
+* **不同的 stride 可能造成 bank conflict**
+
+### 怎麼降低 Bank Conflict
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/6939b81e-2a89-44af-a5a8-03337fa199e3" />
+
+
+* 更多 bank
+* 每個 bank 有更多存取埠
+* 更好的資料排列，使其符合存取模式（但並不是永遠做得到）
+* 更好的位址到 bank 的對應，例如隨機化對應（Rau, *Pseudo-randomly Interleaved Memory*, ISCA 1991）
+
+---
+
+### Array vs Vector Processor 再看一次
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/81b6ed1f-b71f-4bff-b48d-419a71afb548" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/bb616077-43bc-4655-8ea7-3aa05661f027" />
+
+
+* Array 與 vector processor 的區分只是「純粹主義」式的區分
+* **大多數現代 SIMD 處理器是兩者的結合**：同時在時間與空間上利用資料並行性
+* GPU 就是最典型的例子
+
+---
+
+### Vector 處理器的執行結構
+
+#### 用一個或多個功能單元執行 `VADD A, B -> C`
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/f23ef18c-7e83-47d2-b0b7-7781231dd2f0" />
+
+
+* 一個 pipelined 功能單元：每 cycle 完成一個元素（C[0]、C[1]、C[2]...依序）
+* 四個 pipelined 功能單元：每 cycle 同時完成四個元素（C[0..3]、C[4..7]...），吞吐量成倍增加
+* 這就是時間與空間兩個維度同時被利用
+
+#### Vector Unit Structure：Lane
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/4007cfca-fd5f-49a3-bb52-c13047c372f4" />
+
+
+* 向量暫存器被**分割（partitioned）**，每個 **lane** 負責一部分元素
+* 以 4 個 lane 為例：lane 0 負責元素 0、4、8...；lane 1 負責 1、5、9...；lane 2 負責 2、6、10...；lane 3 負責 3、7、11...
+* 每個 lane 有自己的功能單元，並連到記憶體子系統
+
+#### Vector Instruction Level Parallelism
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/f459799f-4f0d-4fa2-8ae8-69fca5c401e0" />
+
+
+* 多條向量指令的執行可以重疊
+* 投影片的範例機器：每個向量暫存器 32 個元素、**8 個 lane**
+* 穩態時，每 cycle 發射 1 條向量指令，同時有 load、multiply、add 三個單元在忙，**每 cycle 完成 24 個運算**（3 個單元 x 8 個 lane）
+
+#### 自動向量化（Automatic Code Vectorization）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/0daa52fd-fbf5-4ded-a4be-b2e442890c56" />
+
+
+```c
+for (i = 0; i < N; i++)
+    C[i] = A[i] + B[i];
+```
+
+* 純量版本：每次迭代各自做 load、load、add、store
+* 向量化版本：把多次迭代的同類運算合併成一條向量指令
+* 向量化是**編譯期對運算順序的重新排列**，需要大量的迴圈相依性分析（loop dependence analysis）
+
+#### Vector / SIMD 處理小結
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/9d187aab-c8ef-4751-8a49-1e3e8b85664a" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/5c53ed42-62ad-46bc-b7fc-6bae2e610eb9" />
+
+
+* 擅長利用規則的資料層級並行性：同一個運算作用在許多元素上，向量內沒有相依性，所以能提升效能並簡化設計
+* 效能提升受限於程式碼可向量化的程度；純量運算會限制整體表現，回想 Amdahl's Law（`Speedup = 1 / ((1 - f) + f / N)`）
+* 趣聞：**CRAY-1 在當時是最快的「純量」機器**
+* 許多既有 ISA 都有類似向量的 SIMD 運算：Intel MMX / SSEn / AVX、PowerPC AltiVec、ARM Advanced SIMD
+
+---
+
+### 現代 ISA 中的 SIMD 擴充
+
+#### Packed Arithmetic（緊縮運算）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/9f9f861f-ac58-4c5f-9572-773c18a7f231" />
+
+
+* 一條指令同時對多筆資料做短的算術運算，常用於圖形、多媒體、影像處理
+* 範例：`padd8 $s2, $s0, $s1`，把兩個 32-bit 暫存器各自當成四個 8-bit 數字，對應位置相加（`a3+b3, a2+b2, a1+b1, a0+b0`）
+* **ALU 必須修改**，消除 8-bit 數值之間的進位
+
+#### Intel Pentium MMX
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/0452a841-2f59-4379-954d-02bb80f8650b" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/efa8b28a-f678-4dbf-8415-5769e38800a0" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/fe36f823-4a48-4dfd-82d5-0d9d850326f1" />
+
+
+* 想法：一條指令同時處理多個資料元素，類似 array processing，但受限得多，設計目標是多媒體（圖形）運算
+* 與一般 vector processor 的差異：
+  * **沒有 VLEN 暫存器**
+  * 由 **opcode 決定資料型態**：8 個 8-bit byte、4 個 16-bit word、2 個 32-bit doubleword、1 個 64-bit quadword
+  * **stride 永遠等於 1**
+* 代表性運算（從投影片圖示）：
+  * Packed compare：逐元素比較，結果是遮罩（符合條件的元素全為 1，否則全為 0）
+  * Packed multiply-add（`PMADDWD`）：四組 16-bit 相乘，再把相鄰兩個乘積相加，得到兩個 32-bit 結果；可用來實作 matrix-vector 乘法
+
+#### MMX 範例：影像疊合（Image Overlaying）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/6b09d635-8f46-4186-9743-4da4796f2333" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/7ef0cede-5a92-4d6b-a06a-0a42c8fd1977" />
+
+
+* 目標：把影像 x 中的人物疊在影像 y 的背景上
+* 作法：先用比較指令（`PCMPEQB`）產生遮罩，再用邏輯指令 `PAND`、`PANDN`、`POR` 做**條件選擇（conditional select）**，不需要分支
+* 等價的純量程式碼是對每個像素判斷「如果 x 是藍色背景就用 y，否則用 x」
+* 論文中的效能數字：MMX 使運算密集的內層迴圈平均快 3 到 5 倍；套用到整個應用程式，通常是沒有 MMX 的 1.5 到 2 倍；MPEG-1 視訊解碼快 1.5 倍；部分影像濾波器快超過 4 倍
+
+#### 從 MMX 到 AMX（x86 SIMD 的演進）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/7df99f67-a6c9-4888-90be-f2dc03ddccb0" />
+
+
+| 擴充 | 重點 |
+|---|---|
+| MMX | 64-bit MMX 暫存器，處理整數 |
+| SSE（Streaming SIMD Extensions） | SSE-1：128-bit XMM 暫存器，整數與單精度浮點；SSE-2：雙精度浮點；SSE-3、SSSE-3、SSE-4：新增指令與 shuffle 運算 |
+| AVX（Advanced Vector Extensions） | AVX：256-bit 浮點；AVX2：256-bit 加上 FMA（Fused Multiply Add）；AVX-512：512-bit |
+| AMX（Advanced Matrix Extensions） | 為 AI/ML 工作負載設計，2 維暫存器，tiled matrix multiply unit（TMUL） |
+
+---
+
+### 機器學習加速器中的 SIMD
+
+#### Cerebras Wafer Scale Engine（WSE）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/599ef022-59a9-4600-8b81-ff2669766ffb" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/a7626fe1-f91d-432c-b7f7-dbf0c5187f0b" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/8f2c237e-f352-4a3f-8c8c-a43c6657e97e" />
+
+
+| 世代 | 核心數 | 電晶體數 | 面積 | 其他 |
+|---|---|---|---|---|
+| WSE（2019） | 400,000 | 1.2 兆 | 46,225 mm2 | 對照：NVIDIA TITAN V 為 211 億電晶體、815 mm2 |
+| WSE-2（2021） | 850,000 | 2.6 兆 | 46,225 mm2 | 對照：NVIDIA Ampere GA100 為 542 億電晶體、826 mm2 |
+| WSE-3（2023） | 900,000 | 4 兆 | 46,225 mm2 | 125 petaflops AI 算力、44 GB 晶片內記憶體、21 PB/s 記憶體頻寬、214 Pbit/s fabric 頻寬、台積電 5nm |
+
+* **把神經網路對應到整片晶圓是一大挑戰**：存在多種可能的 mapping，同一片晶圓上不同區域的 die 負責神經網路的不同層，整體像是一台 **MIMD 機器**（Size, Place, and Route）
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/e17e8d7e-cdc7-4c13-841e-b7ba221c5e02" />
+
+
+
+* **MIMD 機器，搭配 SIMD 處理器**（Rocki et al., SC 2020）：
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/0f5214f8-9e8b-4545-bfa8-5447c2d3119d" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/f71f4549-65a8-4202-9b74-7f32373fe402" />
+
+
+
+  * 分散式記憶體（沒有共享記憶體），2D mesh 互連
+  * 每個處理單元是 **4-way SIMD**（16-bit 浮點運算元），有 48 KB 本地 SRAM
+  * 內含 4-way SIMD 的 fused multiply-accumulate（FMAC）單元，適合 AXPY：`y = a * x + y`
+
+#### FPGA 加速器：Microsoft Project Brainwave
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/e240e1df-bd6a-4454-a1c0-55cd406c1d14" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/3eb4e271-0b61-44c2-9442-705aa78bca60" />
+
+
+* 在 FPGA 上實作「軟」向量處理單元（soft vector processing units）
+* 投影片的圖說：Brainwave NPU 是一個「mega-SIMD」向量處理器架構，由一個依序執行的控制處理器非同步地控制鄰近的功能單元；核心是密集的 matrix-vector multiplication 單元（MVU），能在低 batch 下維持高使用率
+* 投影片引用的結果：在 Intel Stratix 10 FPGA 上，batch 1 時達到約 39.5 teraflops 的有效效能
+
+---
+
+### GPU 的演進與規模
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/5967e45b-c5f1-4d68-92d1-e34deb74211e" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/8206deee-34b6-4ebc-a530-a1fd7bf82b38" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/e603d5f2-6852-44ef-9069-c2dd5278511c" />
+
+
+* NVIDIA 各代 GPU（投影片圖，數字為圖中標示）：
+
+| 世代 | 電晶體數 | 面積 | 製程 |
+|---|---|---|---|
+| Volta | 超過 210 億 | 815 mm2 | TSMC 12nm FFN |
+| Ampere | 超過 540 億 | 826 mm2 | TSMC N7 |
+| Hopper | 超過 800 億 | 814 mm2 | TSMC 4N |
+| Blackwell | 超過 2080 億 | 超過 1600 mm2 | TSMC 4NP |
+
+* **需要多顆 GPU 處理大型工作負載**：投影片圖顯示 AI 模型大小呈指數成長，十年內成長約 70,000 倍，已進入兆參數等級
+* NVLink 互連的演進：2016 年 Hybrid Cube Mesh；2022 年第 3 代 NVLink Switch，8 顆 GPU 全連接；2024 年第 4 代 NVLink Switch Chip，72 顆 GPU 全連接
+* 以上都出自 NVIDIA Blackwell 平台的 Hot Chips 2024 簡報
+
+---
+
+### 核心觀念：GPU 底層是 SIMD 引擎，但用「執行緒」寫程式
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/59afcd56-3616-4570-8c09-ac6db2c6db4f" />
+
+
+* GPU 的指令 pipeline 運作起來像 SIMD pipeline（例如 array processor）
+* 但**程式設計是用 thread，而不是 SIMD 指令**
+
+#### Programming Model vs Execution Model
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/0078ed1e-8841-4a97-a92d-06a5697f279c" />
+
+
+| | 定義 | 例子 |
+|---|---|---|
+| Programming Model（軟體） | 程式設計師如何表達程式 | Sequential（von Neumann）、Data Parallel（SIMD）、Dataflow、Multi-threaded（MIMD、SPMD） |
+| Execution Model（硬體） | 硬體底層如何執行程式 | Out-of-order、Vector processor、Array processor、Dataflow processor、Multiprocessor、Multithreaded processor |
+
+* **兩者可以非常不同**：
+  * von Neumann 模型由 OoO 處理器實作
+  * **SPMD 模型由 SIMD 處理器（GPU）實作**
+
+---
+
+### 同一段迴圈的三種程式模型
+
+```c
+for (i = 0; i < N; i++)
+    C[i] = A[i] + B[i];
+```
+
+#### 模型 1：Sequential（SISD）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/43588f85-1ff7-4431-b706-82fe0151d050" />
+
+
+* 可執行於 pipelined 處理器、OoO 處理器（不同迭代同時存在於 instruction window，硬體等於**動態展開（unroll）迴圈**），或 superscalar / VLIW 處理器
+
+#### 模型 2：Data Parallel（SIMD）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/4441b6ab-f511-441e-9667-1680b67de8d2" />
+
+
+```
+VLD  A -> V1
+VLD  B -> V2
+VADD V1 + V2 -> V3
+VST  V3 -> C
+```
+
+* 觀察：每次迭代彼此獨立
+* 想法：由程式設計師或編譯器產生 SIMD 指令，一次對不同迭代的資料執行同一條指令
+* 最適合由 SIMD 處理器（vector、array）執行
+
+#### 模型 3：Multithreaded（MIMD / SPMD）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/ed65df09-670a-443e-ba4e-1d1cca355926" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/9fc6c3ba-0aa5-4a93-9931-3c6f4449c8c1" />
+
+
+* 同樣觀察到迭代獨立，**由程式設計師或編譯器為每次迭代產生一個 thread**，每個 thread 做同樣的事，只是資料不同
+* 可以在 MIMD 機器上執行
+* 這個模型也稱為 **SPMD（Single Program, Multiple Data）**，也可以在 **SIMT 機器**（Single Instruction, Multiple Thread）上執行
+
+---
+
+### GPU 是 SIMD（SIMT）機器
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/ebe5fdfd-ec39-4061-aed9-9b9bccb29212" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/c45abe7f-ffee-42cf-9ef0-8195255d33b6" />
+
+
+* GPU 本質上是 SIMD 機器，但**不用 SIMD 指令寫程式**，而是用 thread（SPMD 程式模型）
+* 每個 thread 執行相同的程式碼，但處理不同的資料；**每個 thread 有自己的 context**，可以被獨立處理、重新啟動、執行
+* 一群在執行同一條指令（相同 PC）的 thread，會被硬體動態分組成一個 **warp（wavefront）**
+* **Warp 本質上就是由硬體形成的一個 SIMD 運算**
+* 以 `C[i] = A[i] + B[i]` 為例：Warp 0 依序在 PC X（load）、X+1（load）、X+2（add）、X+3（store）上推進
+
+#### SIMD vs SIMT 執行模型
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/f561f210-ab3f-4664-9c84-cee96ce3202c" />
+
+
+| | SIMD | SIMT |
+|---|---|---|
+| 指令流 | 單一條循序的 SIMD 指令流，每條指令指定多筆資料輸入（`[VLD, VLD, VADD, VST], VLEN`） | **多條**純量指令流（thread），由硬體動態分組成 warp（`[LD, LD, ADD, ST], NumThreads`） |
+
+**SIMT 的兩大優點**：
+
+1. 可以**分別處理每個 thread**：能以任何一種純量 pipeline 獨立執行每個 thread，也就是 MIMD 處理
+2. 可以**彈性分組**：把真正要執行同一條指令的 thread 動態分在一起，最大化 SIMD 處理的好處
+
+---
+
+### Warp 層級的 Fine-Grained Multithreading
+
+#### 數量關係
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/c1f2f9d4-1e30-4133-82d1-67b4fd0a78e0" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/ae4d7aeb-185a-45c2-99df-a2fbf6009e07" />
+
+
+* 假設一個 warp 有 32 個 thread
+* 如果有 32K 次迭代，每個 thread 負責 1 次迭代，就有 **1K 個 warp**（例：Warp 0 負責迭代 0 到 31，Warp 1 負責 32 到 63，Warp 2 負責 64 到 95，Warp 3 負責 96 到 127）
+* 這些 warp 可以**交錯（interleave）執行於同一條 pipeline**，也就是 warp 的 fine-grained multithreading
+* 同一個 warp 內的所有 thread 彼此獨立，可以順暢地在 FGMT pipeline 中執行
+
+#### 回顧 Fine-Grained Multithreading
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/0193d480-033a-45f7-b6cf-eb2482c8631e" />
+
+
+* pipeline 的每個階段都放著來自「不同、完全獨立的 thread」的指令
+* 每個 thread 需要自己的 PC 與 register file，再加上 mux 與控制邏輯
+
+#### Warp 與延遲隱藏（Latency Hiding）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/b6b7ddd0-ca11-42ca-bb23-afd32f852e5d" />
+
+
+* **Warp**：一組執行同一條指令（作用在不同資料元素）的 thread，也就是 SIMT（NVIDIA 的說法）；所有 thread 跑同樣的程式，共用一個 PC
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/e04b0a95-a13f-4d72-a6e5-4b3a01b3dcbc" />
+
+
+* GPU 高階結構：多個 Shader Core，透過 interconnection network 連到多個 memory controller 與 GDDR3；每個 Shader Core 內有 (PC, Mask)、I-Cache、Decode，後接多條純量 pipeline 組成的 SIMD 執行單元
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/11b578ea-fa7b-4d8a-9509-8263898247fb" />
+
+
+* **用 warp 層級的 FGMT 隱藏延遲**：
+  * pipeline 中每個 thread 同時只有一條指令（不需要 interlocking）
+  * 當某個 warp 遇到 cache miss 去存取記憶體階層時，就**切換去執行其他可執行的 warp**
+  * 所有 thread 的暫存器值都留在 register file 裡
+  * FGMT 讓 pipeline 保持簡單，並容忍很長的延遲
+  * 目標情境：數百萬個 thread 同時處理同一張大型影像或影片
+
+---
+
+### Warp 的執行與 Vector 的對照
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/3f847497-bfb7-4504-8e8e-1f5505a5ffd9" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/6a9b2e93-5618-4deb-8adb-4ba6b7bc93ed" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/6e470c3b-5148-461c-ad19-5345319caf18" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/c3c7c8d8-bd9b-4529-8f76-dc69633ecf5a" />
+
+
+| Vector 處理器 | GPU（Warp） |
+|---|---|
+| `VADD A, B -> C`，可用一個或四個 pipelined 功能單元執行 | 32 個 thread 的 warp 執行 `ADD A[tid], B[tid] -> C[tid]`，同樣可用一個或四個功能單元 |
+| Vector unit 的 lane：lane 0 放元素 0、4、8... | GPU SIMD 執行單元：lane 0 放 **thread ID 0、4、8... 各自的暫存器**，以此類推 |
+| Vector ILP：32 元素/暫存器、8 lane，穩態每 cycle 24 個運算 | Warp ILP：**32 thread/warp、8 lane**，每 cycle 發射 1 個 warp，穩態每 cycle 完成 24 個運算（W0、W1、W2... 分散在 load、multiply、add 三個單元） |
+
+* 結論：**warp 的執行方式與向量指令的執行非常相似**，差別在於 GPU 的每個 lane 用的是「每個 thread 各自的暫存器」，向量處理器用的是「分割後的向量暫存器」
+
+#### SIMT 的記憶體存取（Load / Store）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/c319f661-a083-4ce8-a27b-01b3991935be" />
+
+
+* 不同 thread 執行同一條指令時，**用自己的 thread id 去索引**，存取不同的資料元素
+* 範例：N = 16、每個 warp 4 個 thread、共 4 個 warp，thread 0 到 15 分別存取資料元素 0 到 15
+* 為了達到最高效能，記憶體需要提供足夠的頻寬（每 cycle 的元素數）來匹配運算單元的吞吐量
+
+---
+
+### GPU 程式設計：Warp 不會暴露給程式設計師
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/5ddfffdb-1370-4e19-8831-9dda32b622c0" />
+
+
+* 程式結構：CPU（host）上跑序列或少量並行的程式碼；GPU（device）上跑大規模並行的區段，稱為 **kernel**，由多個 **block of threads** 組成
+* 啟動方式：`KernelA<<<nBlk, nThr>>>(args);`
+
+#### 範例對照（簡化）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/1a6bdf2f-a0c0-4923-a068-689f19ea4f66" />
+
+
+CPU 程式碼：
+
+```c
+for (ii = 0; ii < 100000; ++ii) {
+    C[ii] = A[ii] + B[ii];
+}
+```
+
+CUDA 程式碼（有 100000 個 thread）：
+
+```c
+__global__ void KernelFunction(...) {
+    int tid = blockDim.x * blockIdx.x + threadIdx.x;
+    int varA = aa[tid];
+    int varB = bb[tid];
+    C[tid] = varA + varB;
+}
+```
+
+* 迴圈消失了，每個 thread 用 `tid` 算出自己負責哪一筆資料
+
+#### 較完整的範例：矩陣相加
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/7f795453-1c2b-46f9-b94b-08e270aa48f8" />
+
+
+* CPU 版本用雙層迴圈走過 N x N 的元素
+* GPU 版本用 `blockIdx`、`blockDim`、`threadIdx` 算出 `i` 與 `j`，檢查 `i < N && j < N` 後做 `c[index] = a[index] + b[index]`
+* `main` 中用 `dim3 dimBlock(blocksize, blocksize)` 與 `dim3 dimGrid(N/dimBlock.x, N/dimBlock.y)` 設定 block 與 grid，再用 `add_matrix<<<dimGrid, dimBlock>>>(a, b, c, N)` 啟動
+
+#### 從 Block 到 Warp
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/5a7b989d-684e-4687-91dc-eeb1520f5007" />
+
+
+* GPU 的核心是一條 SIMD pipeline（NVIDIA Fermi 架構）：Streaming Processor（SP），許多 SP 組成 **Streaming Multiprocessor（SM）**
+* **Block 會被切分成 warp**：每個 warp 是 32 個 thread 的 SIMD/SIMT 單元（t0 到 t31）
+* 程式設計師看到的是 block 與 thread，warp 是硬體內部的分組
+
+---
+
+### Warp-based SIMD vs 傳統 SIMD
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/b25b406e-d1d2-4db1-8e8e-d5beeabc40ff" />
+
+
+| | 傳統 SIMD | Warp-based SIMD（GPU） |
+|---|---|---|
+| 執行緒數 | 單一 thread | 多個純量 thread，以 SIMD 方式執行（同一指令） |
+| 同步性 | 循序指令執行，SIMD 指令內為 lock-step | **不一定是 lock-step** |
+| 單獨處理 | 沒有額外 thread | **每個 thread 可以被個別處理**（例如放進不同的 warp） |
+| 程式模型 | SIMD；軟體需要知道向量長度 | 不是 SIMD；**軟體不需要知道向量長度** |
+| ISA | 包含 vector / SIMD 指令 | **ISA 是純量的**，SIMD 運算由硬體動態形成 |
+| 彈性 | 較固定 | 支援 multithreading 與 thread 的彈性動態分組 |
+
+* 本質上：**SPMD 程式模型實作在 SIMD 硬體上**
+
+#### SPMD
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/97bfa3ba-ece6-43c9-b1eb-e4d984385a68" />
+
+
+* Single Procedure/Program, Multiple Data：這是**程式模型**，不是電腦組織
+* 每個處理單元執行同一個程式，但處理不同的資料；程式之間可以在特定點同步（例如 barrier）
+* 多條指令流執行同一個程式，各自 1) 處理不同資料，2) 執行時可以走不同的控制流程路徑
+* 許多科學計算應用以這種方式撰寫，並跑在 MIMD 硬體（multiprocessor）上；現代 GPU 以類似方式撰寫，跑在 SIMD 硬體上
 
 ---
 
