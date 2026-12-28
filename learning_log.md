@@ -11832,7 +11832,7 @@ for (i = 0; i < N; i++)
 
 * 想法：一條指令同時處理多個資料元素，類似 array processing，但受限得多，設計目標是多媒體（圖形）運算
 * 與一般 vector processor 的差異：
-  * **沒有 VLEN 暫存器**
+  * **沒有 VLEN 暫存器**（VLEN 暫存器用來決定『這一次向量指令要處理幾個元素』；硬體暫存器的最大容量是固定的，但透過 VLEN 可以動態調整實際要使用多少元素，而跨距（stride）則是由另一個暫存器負責控制。）
   * 由 **opcode 決定資料型態**：8 個 8-bit byte、4 個 16-bit word、2 個 32-bit doubleword、1 個 64-bit quadword
   * **stride 永遠等於 1** (跨距固定)
 * 代表性運算（從投影片圖示）：
