@@ -11834,7 +11834,7 @@ for (i = 0; i < N; i++)
 * 與一般 vector processor 的差異：
   * **沒有 VLEN 暫存器**
   * 由 **opcode 決定資料型態**：8 個 8-bit byte、4 個 16-bit word、2 個 32-bit doubleword、1 個 64-bit quadword
-  * **stride 永遠等於 1**
+  * **stride 永遠等於 1** (跨距固定)
 * 代表性運算（從投影片圖示）：
   * Packed compare：逐元素比較，結果是遮罩（符合條件的元素全為 1，否則全為 0）
   * Packed multiply-add（`PMADDWD`）：四組 16-bit 相乘，再把相鄰兩個乘積相加，得到兩個 32-bit 結果；可用來實作 matrix-vector 乘法
