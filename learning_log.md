@@ -12632,8 +12632,8 @@ __global__ void KernelFunction(...) {
 * 每個唯一的 N-bit 位址，可讀寫一個 M-bit 的值；所有值都能存取，但一次只能存取 M 個 bit（這個限制讓組織更緊湊）
 
 
-<img width="961" height="720" alt="image" src="https://github.com/user-attachments/assets/ff292834-78fe-42d9-b7e4-107523f29006" />
-<img width="959" height="718" alt="image" src="https://github.com/user-attachments/assets/9c015663-8917-4e43-9880-10d996b40295" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/ff292834-78fe-42d9-b7e4-107523f29006" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/9c015663-8917-4e43-9880-10d996b40295" />
 
 
 * 例：2 位址 bit、3 資料 bit 的陣列 = 4 列 x 3 行（位址 10 的資料是 `100`）；`1024-word x 32-bit` 陣列有 10 個位址 bit、32 個資料 bit
