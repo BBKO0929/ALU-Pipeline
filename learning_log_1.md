@@ -1,6 +1,6 @@
-# 暑假自主研究與學習、Debug日誌
+# 自主研究與學習、Debug日誌
 - **[點我回「README.md」](./README.md)**
-
+- **[點我到「learning_log_2.md」](./learning_log_2.md)**
 
 
 <a id="toc"></a>
