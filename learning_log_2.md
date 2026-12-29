@@ -555,14 +555,20 @@
 * Channel 上的訊號：位址/命令（Addr/Cmd）、**晶片選擇（CS <0:1>）** 用來挑選要存取哪一個 rank、64-bit 資料匯流排（Data <0:63>）
 
 #### Rank 內的晶片
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/60e19aec-0330-4759-88fe-2be12dc466ba" />
+
 
 * 一個 rank 的 8 顆晶片，**每顆晶片提供 8 個 bit**：Chip 0 提供 <0:7>、Chip 1 提供 <8:15>，一路到 Chip 7 提供 <56:63>，**合起來組成 64-bit 的資料 <0:63>**
 
 #### 晶片內的 Bank
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/372343e1-f217-4a33-9dff-559f56273e0e" />
+
 
 * 每顆晶片內有 **8 個 bank**（投影片圖），每個 bank 輸出 8 個 bit <0:7>，再經過多工器輸出到晶片的 <0:7>
 
 #### Bank 內部
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/3da578e7-b479-427f-8668-ae643c74ce5f" />
+
 
 * 一個 bank 是一個二維陣列：投影片範例為 **32k 列（row 0 到 row 32k-1）**，**每列 2 kB**，每個 column 是 **1 B（8 bit）**
 * 存取時，整列會先被讀進 **Row Buffer**，再從 row buffer 中依 column 選出 1 B 輸出
