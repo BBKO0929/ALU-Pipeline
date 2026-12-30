@@ -10,6 +10,7 @@
 | 日期 | 內容摘要 |
 |---|---|
 | [12/29](#m12d29) | 影片：Digital Design and Computer Architecture(Spring 2025) L20 |
+| [12/29](#m12d30) | 影片：Digital Design and Computer Architecture(Spring 2025) L21 |
 
 ---
 <a id="m12d29"></a>
@@ -580,6 +581,480 @@
 * **Part A**：GPU 的 SIMT 讓 thread 可以走不同路徑，但同一個 warp 內的分歧會降低 SIMD 使用率；改善方式有 **動態 warp 形成/合併**（把同一個 PC 的 thread 重新組成滿的 warp）、**Large warps**、**Two-level warp scheduling**（避免所有 warp 同時卡在記憶體）。GPU 世代演進從 GTX 285 的 30 個 core、30,720 個 thread，到 V100 的 80 個 core 與 tensor core，再到 A100、H100、B200
 * **Part B**：記憶體是整個系統的瓶頸，因為運算被資料卡住。記憶體同時決定**效能**（"It's the Memory, Stupid!"）、**能耗**（DRAM 存取約是整數加法的 6400 倍；大型 ML 模型超過 90% 的能耗在記憶體）、**可靠性**與**安全**（RowHammer）
 * 記憶體本質是用「位址解碼器 + wordline/bitline 的陣列」組成；大記憶體因為慢，所以用 **階層式陣列 + banking/interleaving** 組織；DRAM 的實體階層是 **Channel、DIMM、Rank（8 顆晶片組成 64-bit）、Chip（8 個 bank）、Bank（列 x 行加 row buffer）**
+
+---
+
+[回目錄](#toc)
+
+---
+<a id="m12d30"></a>
+
+## 2026 年 12 月 30 日
+
+## 今日進度：
+### 資料：
+1. [Digital Design and Computer Architecture(Spring 2025)](https://safari.ethz.ch/ddca/spring2025/doku.php?id=start)
+2. [Digital Design and Computer Architecture, David Harris and Sarah Harris](https://www.sciencedirect.com/book/9780123704979/digital-design-and-computer-architecture)
+
+### 影片：
+1. [Digital Design and Computer Architecture(Spring 2025) L21](https://www.youtube.com/watch?v=f4O6vcXCZx8&list=PL5Q2soXY2Zi9Eo29LMgKVcaydS7V1zZW3&index=25)
+
+
+## 關鍵知識/詞彙：
+### 複習：DRAM 子系統的階層（簡述）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/c554ff94-6440-498f-b7b3-64dc410fc20b" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/2adc3a01-7daa-485f-8d5e-a5e9f42e6ad5" />
+
+
+* 階層：**Channel → DIMM → Rank → Chip → Bank → Row / Column**
+* 一個 DIMM 的正面與背面各是一個 rank；**一個 rank 由 8 顆晶片組成，每顆晶片提供 8 bit，合起來是 64-bit 資料匯流排**；`CS <0:1>` 選擇要存取哪個 rank
+* 每顆晶片內有 8 個 bank；一個 bank 是 2D 陣列（投影片範例：32k 列、每列 2 kB、column 寬度 1 B），存取時整列先讀進 **row buffer**
+
+---
+
+### DRAM Bank 的操作（深入）
+
+#### Row Buffer 的三種狀況
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/486cc058-868a-4acd-982e-905ff8a315d7" />
+
+
+用位址序列說明：先存取 (Row 0, Column 0)、(Row 0, Column 1)、(Row 0, Column 85)，再存取 (Row 1, Column 0)：
+
+| 狀況 | 說明 |
+|---|---|
+| Row buffer **Empty** | 第一次存取，row buffer 還沒有資料，要先把該列讀進 row buffer |
+| Row buffer **Hit** | 後續存取同一列（Row 0）的其他 column，資料已經在 row buffer，直接用 column mux 選出 |
+| Row buffer **Conflict** | 要存取不同列（Row 1），必須先處理 row buffer 目前那一列，再載入新的一列 |
+
+* 這個「bank」的畫法只是**抽象**；內部其實是由許多 cell（電晶體與電容）與使其可被存取的其他結構組成
+
+#### Bank 內部有 Sub-Bank（Subarray）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/06c5d4d0-552e-4233-9fe8-9b86bd4c184b" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/fa51953a-383d-44dc-b7ed-e4b8311ccb2d" />
+
+
+* 投影片（Kim et al., ISCA 2012）：一個 32k 列的 bank，實作上被切成多個 subarray（圖中標示 Subarray 1 到 Subarray 64，每個 512 列），每個 subarray 有自己的 **local row-buffer**，再接到一個 **global row-buffer**
+* 另一種視角（Seshadri et al., 2020）：邏輯抽象 vs 實體視角，實體上由許多 **MAT** 組成，搭配 global row decoder、wordline driver、column selection lines 與 global sense amplifiers
+
+#### DRAM 設計的目標
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/61a99f6c-65a3-4ca6-822b-5406a5b0396f" />
+
+
+成本、延遲、頻寬、並行性、功耗、能耗、可靠性、安全……（需要同時兼顧，彼此常常衝突）
+
+---
+
+### DRAM 電路層級：從 Cell 到 Chip
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/b13a28fa-89bc-4616-af96-b510196956ae" />
+
+
+#### Sense Amplifier（感測放大器）
+
+* 結構：**兩個交叉耦合的反向器**，有一個 enable 訊號
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/ed6e18f4-d44b-408c-bdb0-11f826db2f3c" />
+
+
+* 有**兩個穩定狀態**：Logical "1"（上端為 VDD、下端為 0）與 Logical "0"（上端為 0、下端為 VDD）
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/9c6b61e3-cb3c-4da3-a2eb-fe3f2086bd36" />
+
+
+* 運作：當兩端電壓有些微差異（例如上端電壓大於下端 `VT > VB`），它會把差異放大並**再生**成穩定的 0 或 1
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/7a87643f-3a3d-4147-84d3-2f1bf76470f1" />
+
+
+#### DRAM Cell
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/74295e72-3f11-4336-8fe2-ec2bd29f4c4f" />
+
+
+* Cell 就是一個**電容**：空的狀態是 Logical "0"，充滿電的狀態是 Logical "1"
+* 兩個問題：
+  1. 電容很小，**無法直接驅動電路**
+  2. **讀取會破壞狀態**（destructive read）
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/e7337731-232f-44d8-911e-6872aedd3a9b" />
+
+
+* 因此要把電容接到 sense amplifier：連上之後，bitline 電壓變成約 ½VDD 加上一個很小的差值 δ，由 sense amplifier 放大成完整的 0 或 VDD，並同時把資料寫回 cell（恢復狀態）
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/668035cd-6386-4fae-ba3a-c9930cbc2e2a" />
+
+
+#### 從 Subarray 到 Chip
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/48e979c5-e223-4440-befd-b461f98d085e" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/6b21a993-a439-4c01-a994-93824b5c914b" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/23fcf2e1-de3a-41f7-9db8-d0e4b0661e8a" />
+
+
+| 層級 | 組成 |
+|---|---|
+| Subarray | Cell array + row decoder + **一排 sense amplifier（即 row buffer，投影片標示為 8 Kb）** |
+| Bank | 多個 subarray，加上 **Bank I/O（投影片標示 64b）** |
+| Chip | 多個 bank，透過**共用的內部匯流排**連到晶片的 I/O；對外的 memory channel 是 8 bit |
+
+#### DRAM 操作的三個步驟
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/0e6e6129-dd58-43b2-a3fd-20cfccd41142" />
+
+
+1. **ACTIVATE Row**：啟用一列，把整列讀進 sense amplifier（row buffer）
+2. **READ / WRITE Column**：在 row buffer 中選出 column 讀寫
+3. **PRECHARGE**：把 bitline 預充電，準備下一次存取
+
+---
+
+### 範例：傳送一個 64B Cache Block
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/d700fe7f-7c76-40ff-8ffc-42b96826c27d" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/af975f4b-6e46-4746-aaaa-937e07bc5860" />
+
+
+* 一個 64B 的 cache block 對應到實體位址空間裡一段連續的位址，映射到某條 channel、某個 DIMM 的某個 rank
+* 每次存取（例如 Row 0、Col 0）時，**rank 內的 8 顆晶片各提供 1 B，合起來每次 I/O 傳 8B**，透過 64-bit 資料匯流排送出
+* 接著讀 Col 1，再傳 8B，如此重複
+* 結論（投影片）：**一個 64B cache block 需要 8 個 I/O cycle 傳完，過程中依序讀取 8 個 column**
+
+---
+
+### 記憶體技術：SRAM 與 DRAM
+
+#### DRAM（Dynamic RAM）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/42c871c8-7eb8-423f-8563-b08bb3197372" />
+
+
+* 以**電容的充放電狀態**表示 1 或 0；一個 cell 是 **1 個電容 + 1 個 access transistor**
+* 電容會透過 RC 路徑漏電，所以 cell 會隨時間失去電荷，**需要 refresh**
+* 讀取是**破壞性**的，也要靠 sense amplifier 再生
+* **Refresh**：DRAM controller 必須在允許的 refresh 時間內（數十毫秒）週期性地讀取每一列，把電荷恢復
+
+#### SRAM（Static RAM）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/b265182b-c0d7-4de2-b344-6c07e59ca53e" />
+
+
+* 以**兩個交叉耦合的反向器**儲存一個 bit：回授路徑讓值在通電期間一直保持
+* **4 個電晶體做儲存 + 2 個電晶體做存取 = 6T cell**
+
+#### 記憶體 bank 的讀取流程（SRAM 與 DRAM 共通的前三步）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/05cebfe0-e983-4bac-be2c-e0163f9d03a9" />
+
+
+1. 解碼 row address，驅動 word-line
+2. 被選到的 bit 驅動 bit-line（**整列一起被讀出**）
+3. 放大整列資料（SRAM 用差動感測；DRAM 用 flip-flop 式 sense amp 放大並再生）
+4. 解碼 column address，選出該列的一部分送到輸出
+5. 對 bit-line 做 precharge，為下一次存取做準備
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/2bea35f5-debd-49fe-bd06-88cb11b21f5d" />
+
+
+* SRAM 的延遲分析：**存取延遲主要由步驟 2、3 決定；cycle time 由步驟 2、3、5 決定**；步驟 2 的時間與 `2^m` 成正比，步驟 3 與 5 與 `2^n` 成正比；陣列取 `n ≈ m` 可使整體延遲最小
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/6755bcc2-e54b-4285-9a5a-3c274b07aedb" />
+
+
+* DRAM 位址分成 RAS（列位址）與 CAS（行位址）兩段
+
+#### DRAM vs SRAM
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/33684044-ac0a-445d-b188-3e5b5d0d6197" />
+
+
+| | DRAM | SRAM |
+|---|---|---|
+| 存取速度 | 較慢（有電容） | 較快（沒有電容） |
+| 密度 | 較高（1T1C） | 較低（6T cell） |
+| 成本 | 較低 | 較高 |
+| Refresh | 需要（耗電、影響效能、需要額外電路） | 不需要 |
+| 製程 | 需要把電容與邏輯做在一起 | 與邏輯製程相容（沒有電容） |
+
+---
+
+### 新興記憶體技術（簡述）
+
+#### Phase Change Memory（PCM）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/f47a6195-0415-4061-a279-9451387e7f3a" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/bf0b4aaf-6d92-44e3-88e4-5820d08deb25" />
+
+
+* 相變材料（硫族玻璃，chalcogenide glass）有兩種狀態：**非晶態**（光反射率低、電阻高）與**結晶態**（光反射率高、電阻低）
+* PCM 是**電阻式記憶體**：高電阻代表 0、低電阻代表 1
+* 主記憶體組織方式：**純 PCM 主記憶體**（需重新設計系統以容忍 PCM 缺點）或 **PCM + DRAM 混合**（要決定資料在兩者間如何分配與搬移）
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/4ba33964-4bfb-43b0-a50d-084b6e113821" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/2ef850ce-2ba3-45f3-ac40-239f2e640b28" />
+
+
+* 相關論文：Lee, Ipek, Mutlu, Burger, *Architecting Phase Change Memory as a Scalable DRAM Alternative*, ISCA 2009
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/f4a1b736-8318-40fb-a88c-dbf26ae66505" />
+
+
+* 實例：**Intel Optane Persistent Memory（2019）**，基於 3D XPoint 技術的非揮發主記憶體
+
+#### DRAM vs PCM
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/dd479322-77ad-47b9-8294-830ef8f3052e" />
+
+
+| | DRAM | PCM |
+|---|---|---|
+| 存取速度 | 較快 | 較慢（加熱與冷卻的相變操作） |
+| 密度與成本 | 密度較低（電容較難微縮），成本較高 | 密度較高（相變材料較容易微縮），成本較低 |
+| Refresh | 需要 | 不需要 |
+| 製程 | 成熟 | 較不成熟 |
+| 揮發性 | 揮發（斷電資料消失） | **非揮發** |
+| 寫入耐久度 | 沒有問題 | 有問題（一個 cell 寫了 N 次後就不能用） |
+| 存取能耗 | 較低 | 較高 |
+
+#### 電荷式 vs 電阻式記憶體
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/b2ec2e5f-3579-4aa3-b83c-de9632a3afde" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/b2b8c423-0fb2-403e-9179-f07a5f45ee5b" />
+
+
+* **電荷式（DRAM、Flash）**：寫入是捕捉電荷 Q，讀取是偵測電壓 V
+* **電阻式（PCM、STT-MRAM、memristor）**：寫入是用電流脈衝，讀取是偵測電阻 R
+* 三種有潛力的電阻式技術：**PCM**（電流改變材料相態，電阻由相態決定）、**STT-MRAM**（電流改變磁極性，電阻由極性決定）、**Memristor / RRAM / ReRAM**（電流改變原子結構，電阻由原子間距決定）
+
+#### Flash 與 SSD、PIM
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/b673da83-e619-40ae-b0e9-11d1740a36a7" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/5aa87b9e-482e-4790-8b10-8ed87470e8ca" />
+
+
+* 投影片指出 Flash 曾經是至少二十年「令人懷疑」的新興技術；附上 SSD 控制器架構圖（host interface、compression、scrambler、ECC engine、DRAM manager 與 buffers、多條 channel 連接 Flash 晶片）
+* 其餘（SSD 課程、PIM 教學影片與論文）只是補充連結，沒有技術內容
+
+---
+
+### 記憶體階層（Memory Hierarchy）
+
+#### 現代系統中的記憶體階層
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/b7aff643-b81d-4a7d-8e48-bb224d67c7e3" />
+
+
+* 延續 20b 的 die 照片：AMD Barcelona（2006）、Apple M1（2021）與 M1 Ultra 系統（2022）、Intel Pentium Pro（1995，另一顆 L2 cache 晶片）、Pentium 4（2000）、AMD Ryzen 5000（8 核 / 16 執行緒，L1 每核 32 KB、L2 每核 512 KB、L3 共享 32 MB）、IBM POWER10（L2 每核 2 MB、L3 共享 120 MB）、NVIDIA Ampere（128 個 SM，每個 SM 192 KB L1 / scratchpad，L2 共享 40 MB）
+
+#### 問題：理想記憶體的需求彼此對立
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/6a789ca7-6423-495f-b919-f98be487d794" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/57b2c9bd-73f4-4dbf-983c-b832865a611f" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/5ba1f476-d6c0-4fb4-8c89-a0205fad315f" />
+
+
+* 理想記憶體：零延遲、無限容量、零成本、無限頻寬、零能耗
+* **Bigger is slower**：越大，找到位置的時間越長
+* **Faster is more expensive**：記憶體技術（SRAM、DRAM、SSD、硬碟、磁帶）越快越貴
+* **Higher bandwidth is more expensive**：需要更多 bank、埠、channel、更高頻率或更快的技術
+
+#### 各種記憶體裝置的比較（投影片表格，約 2023 年的取樣值，會隨時間改變）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/f442cfa5-8d4a-4621-ad63-71e6741f2544" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/4c22c879-6951-48f6-84d7-d930f13bcc2c" />
+
+| 裝置 | 容量 | 延遲 | 每 MB 成本 | 每次存取能耗 | 每 byte 存取能耗 |
+|---|---|---|---|---|---|
+| SRAM（小容量） | 小於 1 KB | 低於 1 ns | 投影片未標 | 兩列 SRAM 合併標示：約 5 pJ | 兩列 SRAM 合併標示：約 1.25 pJ |
+| SRAM | KB 到 MB | 約 1 ns | 小於 0.3 美元 | （同上，合併標示） | （同上，合併標示） |
+| DRAM | GB | 約 50 ns | 小於 0.006 美元 | 約 40 到 140 pJ | 約 10 到 35 pJ |
+| PCM-DIMM（Intel Optane DC DIMM） | GB | 約 300 ns | 小於 0.004 美元 | 約 80 到 540 pJ | 約 20 到 135 pJ |
+| PCM-SSD（Intel Optane SSD） | GB 到 TB | 約 6 到 10 µs | 小於 0.002 美元 | 約 120 µJ | 約 30 nJ |
+| Flash | GB 到 TB | 約 50 到 100 µs | 小於 0.00008 美元 | 約 250 µJ | 約 61 nJ |
+| 硬碟 | TB | 約 10 ms | 小於 0.00003 美元 | 約 60 mJ | 約 15 µJ |
+
+* 投影片提醒：能耗數值僅供參考，因為各研究的假設不同
+* 還有尚未成熟的其他技術：FeRAM、MRAM、RRAM、STT-MRAM、memristor 等
+* 對照（2011 年版本）：SRAM 小於 10 美元/MB、DRAM 小於 1 美元/MB、硬碟小於 1 美元/GB——價格隨時間改變，但「越大越慢、越快越貴」的趨勢不變
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/12922ccf-cf50-4354-ad74-ef0dc557878f" />
+
+
+#### 為什麼需要記憶體階層
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/abc81874-9b39-4791-b52d-0bc1faf25cbe" />
+
+
+* 我們同時想要**又快又大**，但單一層級的記憶體做不到
+* 想法：**多層儲存，離處理器越遠越大、越慢**，並確保處理器需要的資料大多放在較快的層級
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/97722b67-36ac-4424-b540-35f66ae1fcb9" />
+
+
+* 示意：**把你用到的東西搬到快而小的上層；所有東西都備份在大而慢的下層**。只要程式有好的參考局部性（locality of reference），記憶體看起來就會**像最快的那層一樣快、像最大的那層一樣大**
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/d5807053-3b88-456c-ab3f-4d56f5813684" />
+
+
+* 階層：CPU（暫存器 RF）→ Cache → 主記憶體（DRAM）→ 硬碟；取捨涵蓋延遲、成本、容量、頻寬
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/3293e89f-ceeb-42f4-94a5-7efd13452bc5" />
+
+
+* 範例數字（Kim & Mutlu, 2014）：L1 cache 數十 KB、約 1 ns；L2 數百 KB、小於 5 ns；L3 數 MB、約 10 ns；主記憶體數 GB、約 100 ns
+
+---
+
+### 局部性（Locality）與快取基礎
+
+#### 兩種局部性
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/d5680e28-30ac-4ee8-ad77-2339e216f8ac" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/65bc4648-cbfc-4643-8bc4-968c531d1cc9" />
+
+
+* **Temporal locality（時間局部性）**：剛做過的事，很可能很快再做一次
+* **Spatial locality（空間局部性）**：做過某件事，很可能接著做在空間上相近或相關的事
+* 程式中的表現：典型程式由迴圈組成
+  * 時間：同一個記憶體位置在短時間內被重複參照
+  * 空間：附近的記憶體位置在短時間內被參照，最明顯的例子是**指令記憶體參照（大多是循序、串流式）**與**陣列/向量的參照（常是串流式或固定間距）**
+
+#### Caching 的兩個基本想法
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/9efd1b6f-fa7c-48b0-a10c-3ca91a525d70" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/27ca19ca-3aeb-4605-804a-803caa0c6192" />
+
+
+| 想法 | 做法 | 歷史對應 |
+|---|---|---|
+| 利用時間局部性 | 把最近存取過的資料放在**自動管理的快速記憶體（cache）** 中，預期同一位置很快會再被存取 | Wilkes（1965）：以一個快速的小記憶體作為較慢大記憶體的「slave」，使實務上的有效存取時間更接近快速記憶體的時間 |
+| 利用空間局部性 | 把記憶體邏輯上切成**等大小的區塊（block）**，存取時把**整個區塊**抓進 cache，預期附近位置很快會被存取 | IBM 360/85：16 KB cache、64 byte block（Liptay, 1968） |
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/6e0058d6-9710-4846-8879-b96c04ab99fa" />
+
+
+* **書架比喻**：手上的書、桌上、書架、家中的箱子、倉庫的箱子。最近用過的書（例如正在修的課的書）傾向放在桌上，直到桌子放滿；書架上相鄰的書常在同一時間需要（前提是書架整理得好）
+
+#### 在 Pipeline 中的 Cache
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/4abd652f-4a60-4de4-9c43-ecd7cf8cacfe" />
+
+
+* cache 需要與 pipeline 緊密整合，**理想上 1 個 cycle 就能存取**，這樣與 load 相依的運算才不會 stall
+* 但高頻率 pipeline 下**無法把 cache 做大**，而我們又想要「大 cache + pipeline 設計」
+* 解法：**Cache 階層**（Level 1 cache → Level 2 cache → 主記憶體）
+
+#### 手動管理 vs 自動管理
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/560a8e33-374e-4c0c-b90d-4585a007d07a" />
+
+
+| | 手動管理 | 自動管理 |
+|---|---|---|
+| 誰負責資料搬移 | 程式設計師 | 硬體，對程式設計師透明 |
+| 優缺點 | 對大型程式太痛苦（1950 年代的 core 與 drum 記憶體就是如此） | 程式設計師輕鬆：不用知道 cache 多大、怎麼運作，也能寫出**正確**的程式（但想寫出**快**的程式就另當別論） |
+| 現今仍使用的地方 | 嵌入式處理器的 scratchpad SRAM、GPU 的 shared memory、ML 加速器 | 一般 CPU 的 cache |
+
+#### GPU 與 Cerebras 的 Scratchpad
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/f7557787-d2c7-455c-9ecf-ad6c9962697e" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/2ec507c0-9cfc-47ac-b7e5-7b3f4d34949f" />
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/4d711ad2-fab1-47f8-bc34-04e812d6d4a1" />
+
+
+* GPU 的 L1 cache 與 scratchpad 可以彈性分配：Ampere（2020）有 128 個 SM、每個 SM 192 KB 可當 L1 和（或）scratchpad、L2 共享 40 MB；Hopper（2022）有 144 個 SM、每個 SM 256 KB、L2 共享 60 MB
+* **Cerebras WSE**：400,000 核心、18 GB 晶片內記憶體、9 PB/s 記憶體頻寬；WSE-2：850,000 核心、40 GB、20 PB/s
+* WSE 的記憶體是**高度平行、分散式的 scratchpad SRAM**，用 2D mesh 連接各 tile：每個 tile 有 48 KB scratchpad（全晶片共 18 GB，圖中標示 4539 個 tile、84 個 die），**16-byte 讀與 8-byte 寫皆為單 cycle 延遲，沒有共享記憶體**
+
+#### 歷史脈絡
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/735ed161-3475-43fe-90ed-7054090e2b47" />
+
+
+* 主記憶體的演進：**磁鼓記憶體**（1950 到 1960 年代）、**磁芯記憶體**（1960 到 1970 年代）
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/71d95919-b4dd-4446-a80e-b181d9188f96" />
+
+
+* Wilkes 1965 對 slave memory 的定義：自動把來自較慢主記憶體的字累積起來，並讓它們可供之後使用，而不必再次付出主記憶體存取的代價——這就是**自動管理**的精神
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/d9f0f4fd-338b-42ea-8ddc-4522c18bb540" />
+
+
+* 其他早期 cache 論文：Atlas 電腦的動態儲存配置與自動使用 backing store（Fotheringham, CACM 1961）；Bloom, Cohen, Porter（1962）的設計已經有 **Tag Store 與 Data Store** 的結構
+
+---
+
+### 現代記憶體階層與延遲分析
+
+#### 現代記憶體階層
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/68a0a399-5e0a-4ea7-9c14-c9fdedf3e963" />
+
+
+| 層級 | 大小與延遲（投影片） | 管理方式 |
+|---|---|---|
+| Register File | 32 個字、sub-ns | **手動 / 編譯器**（register spilling） |
+| L1 cache | 數十 KB、約 ns | 自動，硬體 cache 管理 |
+| L2 cache | 數百 KB 到數 MB、數 ns | 自動，硬體 cache 管理 |
+| L3 cache | 數 MB 以上、更多 ns | 自動，硬體 cache 管理 |
+| 主記憶體（DRAM） | 數 GB、約 100 ns | 自動，demand paging |
+| Swap Disk | 約 100 GB 到數 TB、數十 µs 到 ms | 自動，demand paging |
+
+#### Hierarchical Latency Analysis（階層式延遲分析）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/283fa4b1-6258-498d-a701-d332edd9ae84" />
+
+
+* 階層第 `i` 層有**固有存取時間 `ti`**，以及比它更長的**感知存取時間 `Ti`**
+* 除了最外層，查找某個位址時：
+  * 有 `hi`（hit rate）的機會命中，存取時間為 `ti`
+  * 有 `mi`（miss rate）的機會未命中，存取時間為 `ti + Ti+1`
+  * `hi + mi = 1`
+* 所以：
+
+```
+Ti = hi * ti + mi * (ti + Ti+1)
+Ti = ti + mi * Ti+1
+```
+
+* 注意：`hi` 與 `mi` 是指「**在第 i-1 層 miss 之後**」的那些參照在第 i 層的命中率與未命中率
+
+#### 階層設計的考量
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/38740390-db20-44ae-866e-19126dd98249" />
+
+
+* 遞迴式 `Ti = ti + mi * Ti+1`；目標是在允許的成本內達到想要的 `T1`；理想是 `Ti` 接近 `ti`
+* **降低 `mi`**：增加容量 `Ci` 可降低 `mi`，但小心 `ti` 也會增加；也可以用更聰明的 cache 管理（替換策略：預測你不需要什麼；prefetching：預測你將需要什麼）
+* **降低 `Ti+1`**：用更快的外層記憶體（要小心成本），或插入中間層級作為折衷
+
+#### 範例：Intel Pentium 4（90nm，3.6 GHz）
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/cdb8a753-560c-4c6b-8eed-f218eae25e2e" />
+
+
+* L1 D-cache：`C1 = 16 KB`，`t1` 為整數 4 cycle、浮點 9 cycle
+* L2 D-cache：`C2 = 1024 KB`，`t2 = 18 cycle`
+* 主記憶體：`t3` 約 50 ns，也就是約 180 cycle
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/da60b278-90af-44cb-b520-fb06673b7221" />
+
+
+| 情境 | `T2` | `T1` |
+|---|---|---|
+| `m1 = 0.1`、`m2 = 0.1` | 36 | 7.6 |
+| `m1 = 0.01`、`m2 = 0.01` | 19.8 | 4.2 |
+| `m1 = 0.05`、`m2 = 0.01` | 19.8 | 5.00（以公式算約 4.99） |
+| `m1 = 0.01`、`m2 = 0.50` | 108 | 5.08 |
+
+驗算其中一列：`m1 = m2 = 0.1`，`T2 = 18 + 0.1 x 180 = 36`，`T1 = 4 + 0.1 x 36 = 7.6`。
+
+* 觀察：**最佳情況的延遲不是 1 個 cycle**；**最壞情況的存取延遲會到 500 個 cycle 以上**
+
+
+<img width="512" height="380" alt="image" src="https://github.com/user-attachments/assets/cdda270f-e6a4-41a6-962c-519e880e7cf8" />
+
+
+---
+
+### 重點整理
+
+* **DRAM 內部**：cell 是電容，讀取具破壞性，要靠 sense amplifier（兩個交叉耦合反向器）放大再生；bank 由多個 subarray 組成，每個 subarray 有自己的 row buffer；存取分 ACTIVATE、READ/WRITE、PRECHARGE 三步；row buffer 有 hit、empty、conflict 三種情況
+* **64B cache block** 在 8 顆晶片、64-bit 匯流排上需要 8 個 I/O cycle 傳完
+* **SRAM vs DRAM**：SRAM 快、6T、不需 refresh、貴；DRAM 慢、1T1C、需 refresh、便宜；**PCM** 等電阻式記憶體是非揮發、密度高，但較慢、耗能較高、有寫入耐久度問題
+* **為什麼需要記憶體階層**：理想記憶體的需求彼此對立（越大越慢、越快越貴），單一層級做不到「又快又大」，所以用多層儲存，靠**時間與空間局部性**讓資料大多落在快的層級
+* **自動管理（cache）vs 手動管理（scratchpad）**：一般 CPU 用 cache；GPU、嵌入式、ML 加速器（如 Cerebras）常用可程式管理的 scratchpad
+* **延遲公式**：`Ti = ti + mi * Ti+1`，從 Pentium 4 的例子可以看到 miss rate 對平均延遲的影響極大（`m2` 從 0.01 變成 0.5，`T2` 從 19.8 暴增到 108 個 cycle）
 
 ---
 
